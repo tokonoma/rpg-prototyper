@@ -452,6 +452,85 @@
   @media (max-width: 480px) {
     .card-grid { grid-template-columns: 1fr; }
   }
+
+  /* timing modal */
+  .timing-overlay {
+    position: fixed;
+    inset: 0;
+    background: rgba(26, 26, 28, 0.35);
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    padding: 20px;
+    z-index: 1000;
+  }
+  .timing-overlay[hidden] { display: none; }
+
+  .timing-dialog {
+    background: var(--bg, #fff);
+    border: 1px solid var(--border, #e2e2e5);
+    border-radius: 14px;
+    width: min(92vw, 360px);
+    padding: 18px 20px 16px;
+    text-align: center;
+    cursor: pointer;
+    user-select: none;
+    -webkit-user-select: none;
+  }
+
+  .timing-label {
+    font-size: 15px;
+    font-weight: 600;
+    color: var(--text, #1a1a1c);
+    margin-bottom: 10px;
+  }
+
+  .timing-stage { position: relative; }
+  .timing-svg { width: 100%; height: auto; display: block; }
+
+  .timing-ring { opacity: 0; transition: opacity 0.25s ease; }
+  .timing-ring.visible { opacity: 1; }
+  .timing-ring circle {
+    fill: none;
+    stroke: #b4b4bb;
+    stroke-width: 10;
+    transition: stroke 0.2s ease;
+  }
+  .timing-ring.locked circle { stroke: var(--ally-text, #22694a); }
+
+  .timing-line {
+    stroke: var(--text, #1a1a1c);
+    stroke-width: 2;
+    stroke-linecap: round;
+  }
+
+  .timing-anchor { fill: var(--text, #1a1a1c); }
+
+  .timing-success {
+    position: absolute;
+    inset: 0;
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    font-size: 22px;
+    font-weight: 700;
+    letter-spacing: 0.02em;
+    color: var(--ally-text, #22694a);
+  }
+  .timing-success[hidden] { display: none; }
+
+  .timing-hint {
+    margin-top: 8px;
+    font-size: 11.5px;
+    color: var(--text-soft, #6b6b70);
+  }
+
+  .timing-dialog.miss { animation: timing-shake 0.28s ease; }
+  @keyframes timing-shake {
+    0%, 100% { transform: translateX(0); }
+    25% { transform: translateX(-6px); }
+    75% { transform: translateX(6px); }
+  }
 </style>
 </head>
 <body>
@@ -462,12 +541,13 @@
   </header>
 
   <div class="tabs">
-    <button class="tab-btn active" data-tab="setup">Set Up</button>
-    <button class="tab-btn" data-tab="game">The Game</button>
+    <button class="tab-btn active" data-tab="game">The Game</button>
+    <button class="tab-btn" data-tab="setup">Details</button>
+
   </div>
 
   <!-- SETUP TAB -->
-  <div class="tab-panel active" id="tab-setup">
+  <div class="tab-panel" id="tab-setup">
 
     <div class="section">
       <p class="section-title">Characters</p>
@@ -491,11 +571,10 @@
   </div>
 
   <!-- GAME TAB -->
-  <div class="tab-panel" id="tab-game">
+  <div class="tab-panel active" id="tab-game">
 
     <div class="game-controls">
-      <button class="btn primary" id="startGameBtn">Start Game</button>
-      <button class="btn" id="rollRoundBtn">Roll / Next Step</button>
+      <button class="btn primary" id="rollRoundBtn">Start Game</button>
       <button class="btn" id="resetGameBtn">Reset</button>
     </div>
 
@@ -515,6 +594,21 @@
 
 </div>
 
+<div class="timing-overlay" id="timingModal" hidden>
+  <div class="timing-dialog" id="timingDialog" role="dialog" aria-modal="true" aria-labelledby="timingLabel">
+    <div class="timing-label" id="timingLabel"></div>
+    <div class="timing-stage">
+      <svg class="timing-svg" id="timingSvg" viewBox="0 0 240 240">
+        <g id="timingRings"></g>
+        <line class="timing-line" x1="120" y1="0" x2="120" y2="120"></line>
+        <circle class="timing-anchor" cx="120" cy="120" r="5"></circle>
+      </svg>
+      <div class="timing-success" id="timingSuccess" hidden>Success</div>
+    </div>
+    <div class="timing-hint" id="timingHint">Click when the gap meets the line</div>
+  </div>
+</div>
+
 <script>
 /* ============================================================
    CHARACTER DATA
@@ -528,44 +622,51 @@ let characters = [
     name: 'Emma',
     isEnemy: false,
     stats: { hp: 50, atk: 15, def: 5, spd: 10, lvl: 1, exp: 0},
+    currentStats: { hp: 50, atk: 15, def: 5, spd: 10, lvl: 1, exp: 0},
     lastRoll: null,
-    currentHp: 50,
     abilities: ["Attack", "Go into Death", "Mend", "Item"],
-    items: [{name: "potion", count: 2}]
+    items: [{name: "potion", count: 2}],
+    status: []
   },
   {
     id: 'deathlight',
     name: 'Deathlight',
     isEnemy: false,
     stats: { hp: 50, atk: 25, def: 5, spd: 10},
+    currentStats: { hp: 50, atk: 25, def: 5, spd: 10},
     lastRoll: null,
-    currentHp: 50,
-    abilities: ["Burn", "Shine"]
+    abilities: ["Burn", "Shine"],
+    status: []
   },
   {
     id: 'mourningrosary',
     name: 'Mourning Rosary',
     isEnemy: false,
     stats: { hp: 50, atk: 20, def: 5, spd: 10},
+    currentStats: { hp: 50, atk: 20, def: 5, spd: 10},
     lastRoll: null,
-    currentHp: 50,
-    abilities: ["Mantra", "Prayer"]
+    abilities: ["Mantra", "Prayer"],
+    status: []
   },
   {
     id: 'deada',
     name: 'Dead A',
     isEnemy: true,
-    stats: { hp: 100, atk: 10, def: 10, spd: 10, exp: 5},
+    stats: { hp: 200, atk: 20, def: 5, spd: 10, exp: 5},
+    currentStats: { hp: 200, atk: 20, def: 10, spd: 10, exp: 5},
     lastRoll: null,
-    currentHp: 100,
+    abilities: ["Attack", "Heal"],
+    status: []
   },
   {
     id: 'deadb',
     name: 'Dead B',
     isEnemy: true,
-    stats: { hp: 100, atk: 10, def: 10, spd: 10, exp: 5},
+    stats: { hp: 200, atk: 20, def: 5, spd: 10, exp: 5},
+    currentStats: { hp: 200, atk: 20, def: 10, spd: 10, exp: 5},
     lastRoll: null,
-    currentHp: 100,
+    abilities: ["Attack", "Heal"],
+    status: []
   }
 ];
 
@@ -620,11 +721,12 @@ let gameState = {
   round: 0,
   turnOrder: [],
   started: false,
-  turn: 0
+  turn: 0,
+  await: false
 };
 
 /* ============================================================
-   HELPERS
+   GAME FUNCTIONS
    ============================================================ */
 function rollDie() {
   return Math.floor(Math.random() * 6) + 1;
@@ -645,6 +747,44 @@ function logToFeed(message, opts = {}) {
   entry.innerHTML = `<span class="feed-round">[R${roundLabel}]</span>${message}`;
   feed.appendChild(entry);
   feed.scrollTop = feed.scrollHeight;
+}
+
+function partyIsAlive() {
+  let alive = false;
+  let allys = [getCharacter('emma'), getCharacter('deathlight'), getCharacter('mourningrosary')];
+  for (let ally of allys) {
+    if (ally.currentStats.hp > 0) {
+      alive = true;
+    }
+  }
+  return alive;
+}
+
+function victory() {
+  let victory = true;
+  let enemies = [getCharacter('deada'), getCharacter('deadb')];
+  for (let enemy of enemies) {
+    if (enemy.currentStats.hp > 0) {
+      victory = false;
+    }
+  }
+  return victory;
+}
+
+function checkStatuses() {
+  // gameState.round
+  // loop through characters and check .status
+  for (const character of characters) {
+    // check each status
+    for (const entry of character.status) {
+      console.log(entry);
+      console.log('game round: ' + gameState.round);
+      if (entry.exp <= gameState.round) {
+        character.currentStats.entry
+        character.currentStats[entry.stat] = Math.min((character.currentStats[entry.stat] + entry.impact), character.stats[entry.stat]);
+      }
+    }
+  }
 }
 
 function targetSelect() {
@@ -680,13 +820,13 @@ function actionSelect(options) {
     const entry = document.createElement('div');
     entry.className = 'feed-entry';
     entry.id = gameState.round + 'option-select';
-    options.forEach((option, index) => {
+    options.forEach((option) => {
       const btn = document.createElement('button');
       btn.className = 'choice-btn'
       btn.textContent = option;
-      btn.id = index
+      btn.id = option
       btn.addEventListener("click", (event) => {
-        resolve(index);
+        resolve(option);
       });
       entry.appendChild(btn);
     })
@@ -695,21 +835,223 @@ function actionSelect(options) {
   });
 }
 
-function calculateResults(activeCharObj, actionIndex, targetObj){
+function itemSelect(items) {
   return new Promise(resolve => {
-    let outcome = activeCharObj.name + " used " + activeCharObj.abilities[actionIndex] + " on " + targetObj.name;
-    let roll = rollDie();
-    switch (activeCharObj.abilities[actionIndex]) {
-      case "Attack":
-        let attackDmg = Math.round(activeCharObj.stats.atk + (activeCharObj.stats.atk * (roll/6)) - targetObj.stats.def)
-        targetObj.currentHp = targetObj.currentHp - attackDmg;
-        outcome += ". " + attackDmg + " damage.";
-        break;
-      default:
-        outcome += ". There was no effect."
-    }
-    resolve(outcome);
+    const feed = document.getElementById('feed');
+    const empty = feed.querySelector('.feed-empty');
+    if (empty) empty.remove();
+
+    const entry = document.createElement('div');
+    entry.className = 'feed-entry';
+    entry.id = gameState.round + 'item-select';
+    
+    items.forEach((item) => {
+      if (item.count > 0) {
+        const btn = document.createElement('button');
+        btn.className = 'choice-btn'
+        btn.textContent = item.name + ' (x' + item.count + ')';
+        btn.id = item.name
+        btn.addEventListener("click", (event) => {
+          resolve(item.name);
+        });
+        entry.appendChild(btn);
+      }
+    })
+  
+    feed.appendChild(entry);
+    feed.scrollTop = feed.scrollHeight;
   });
+}
+
+function rollForAllyTarget() {
+  const livingAllys = characters.filter((c) => !c.isEnemy && c.currentStats.hp > 0);
+  const randomAllyID = livingAllys[Math.floor(Math.random() * livingAllys.length)]['id'];
+  return randomAllyID;
+}
+
+async function calculateResults(activeCharObj, action, targetObj = {name:"nobody"}){
+  let actionName = action;
+  let outcome = activeCharObj.name + " used " + actionName + " on " + targetObj.name;
+  let roll = rollDie();
+  logToFeed(activeCharObj.name + ' rolled a ' + roll);
+  let attackDmg = 0;
+  let allEnemies = characters.filter(char => char.isEnemy === true);
+  // how to set mins and maxs for hp
+  // Math.min(Math.max((currentStats.hp + hitorhealAmt), hpMin), hpMax)
+  // for healing only grabbing the min is needed
+  // Math.min((currentStats.hp + hitorhealAmt), fullHP);
+  // for damage only grabbing the max (0 or more) is needed
+  // Math.max((currentStats.hp - atkDmg), 0)
+  switch (actionName) {
+    case "Burn":
+    case "Attack":
+      attackDmg = Math.round(activeCharObj.currentStats.atk + (activeCharObj.currentStats.atk * (roll/6)) - targetObj.currentStats.def);
+      targetObj.currentStats.hp = Math.max((targetObj.currentStats.hp - attackDmg), 0);
+      outcome += ". " + attackDmg + " damage.";
+      break;
+    case "Mantra":
+      // minus roll as penalty for attack all
+      attackDmg = Math.round(activeCharObj.currentStats.atk + (activeCharObj.currentStats.atk * (roll/6)) - roll)
+      allEnemies.forEach(enemy => {
+        // adding enemy def here because there's not a single enemy def when calculating attackDmg
+        enemy.currentStats.hp = Math.max((enemy.currentStats.hp - attackDmg + enemy.currentStats.def), 0);
+      })
+      break;
+    case "Shine":
+      // a lot of this is in surface of future where multiple def lowering statuses can happen
+      let statusImpact = Math.floor(targetObj.currentStats.def/2);
+      let expRound = gameState.round + characters.length;
+      targetObj.currentStats.def = Math.max((targetObj.currentStats.def - statusImpact), 0);
+      targetObj.status.push({name:'shine', exp:expRound, stat: 'def', impact:statusImpact});
+      outcome += '. Defense halved for one round.'
+      break;
+    case "Mend":
+      if (targetObj.id === 'deathlight' || targetObj.id === 'mourningrosary') {
+        // using atk stat for healing
+        healAmt = Math.round(activeCharObj.currentStats.atk + (activeCharObj.currentStats.atk * (roll/6)));
+        targetObj.currentStats.hp = Math.min((targetObj.currentStats.hp + healAmt), targetObj.stats.hp);
+        outcome += ". " + healAmt + " mended.";
+      } else {
+        outcome += '. Cannot use mend on ' + targetObj.name;
+      }
+      break;
+    case "Prayer":
+      // can only heal human - later, maybe damage the dead or heal other human allys
+      if (targetObj.id === 'emma') {
+        // using atk stat for healing
+        healAmt = Math.round(activeCharObj.currentStats.atk + (activeCharObj.currentStats.atk * (roll/6)));
+        targetObj.currentStats.hp = Math.min((targetObj.currentStats.hp + healAmt), targetObj.stats.hp);
+        outcome += ". " + healAmt + " healed.";
+      } else {
+        outcome += '. Cannot use prayer on ' + targetObj.name;
+      }
+      break;
+    case "potion":
+      if (targetObj.id === 'emma') {
+        // using atk stat for healing
+        healAmt = 15;
+        targetObj.currentStats.hp = Math.min((targetObj.currentStats.hp + healAmt), targetObj.stats.hp);
+        outcome += ". " + healAmt + " healed.";
+      } else {
+        outcome += '. Cannot use potion on ' + targetObj.name;
+      }
+      break;
+    case "Go into Death":
+      let difficultyLevel = (targetObj.currentStats.hp / targetObj.stats.hp) * 10;
+      const settings = { label: 'PREFORM BURIAL', difficulty: difficultyLevel };
+      const deathModalResponse = await openTimingModal(settings);
+      let message = '';
+      if (deathModalResponse.success) {
+        console.log('inside the if');
+        targetObj.currentStats.hp = 0;
+        message = 'It was a success.';
+      } else {
+        message = 'It failed.';
+      }
+      console.log('outcome is defined');
+      outcome += '. ' + message;
+      console.log(outcome);
+      break;
+    default:
+      outcome += ". There was no effect."
+  }
+  return outcome;
+}
+
+async function rollRound() {
+  if (!gameState.started) {
+    startGame();
+    return;
+  }
+  if (!partyIsAlive()) {
+    gameState.await = true;
+    logToFeed('Everyone Died');
+    return;
+  }
+  if (victory()) {
+    gameState.await = true;
+    logToFeed('You Win!');
+    return;
+  }
+  if (!gameState.await){
+    gameState.await = true;
+    // get the current character
+    let activeCharObj = characters.find(char => char.id == gameState.turnOrder[gameState.turn]);
+    let targetID = "";
+    let targetObj = {};
+    let objectID = null;
+    let outcome = '';
+    if (activeCharObj.currentStats.hp < 1) {
+      // is character dead?
+      outcome = activeCharObj.name + ' is dead';
+      gameState.await = false;
+    } else if (activeCharObj.isEnemy && activeCharObj.currentStats.hp > 0) {
+      // is character an enemy? and alive?
+      logToFeed(activeCharObj.name + '\'s turn.');
+      targetID = rollForAllyTarget();
+      targetObj = characters.find(char => char.id == targetID);
+      // forcing action => attack, which is first in the array
+      outcome = await calculateResults(activeCharObj, 'Attack', targetObj);
+      gameState.await = false;
+    } else {
+      // if ally, select an action
+      logToFeed(activeCharObj.name + '\'s turn. Select action:');
+      let action = '';
+      if (activeCharObj.abilities.includes('Item') && !activeCharObj.items.length){
+        activeCharObj.abilities.splice(activeCharObj.abilities.indexOf('Item'),1);
+      }
+      try {
+        action = await actionSelect(activeCharObj.abilities);
+      } finally {
+        gameState.await = false;
+      }
+      document.getElementById(gameState.round + 'option-select').innerHTML = activeCharObj.name + " uses <b>" + action +"</b>";
+      // temp, maybe make array at top of all "all enemey" actions and check if it's in there here
+      if(action === 'Mantra') {
+        targetObj = {name: 'all enemies'}
+        logToFeed('all enemies targeted');
+      } else {
+        // action needs target selection (healing or attacking)
+        gameState.await = true;
+        if (action === 'Item') {
+          let itemOptions = [];
+          if (activeCharObj.items) {
+            itemOptions = activeCharObj.items;
+          }
+          if (itemOptions.length) {
+            action = await itemSelect(itemOptions);
+            document.getElementById(gameState.round + 'item-select').innerHTML = activeCharObj.name + " uses <b>" + action +"</b>";
+            // find it and subtract by one
+            let usedItemIndex = activeCharObj.items.findIndex(item => item.name === action);
+            // if it's out, remove from array
+            if (usedItemIndex !== -1) {
+              if (activeCharObj['items'][usedItemIndex]['count'] - 1 > 0) {
+                activeCharObj['items'][usedItemIndex]['count']--;
+              } else {
+                activeCharObj['items'].splice(usedItemIndex, 1);
+              }
+            }
+          }
+        }
+        // await for target selection
+        try {
+          targetID = await targetSelect();
+        } finally {
+          gameState.await = false;
+        }
+        targetObj = characters.find(char => char.id == targetID);
+        document.getElementById(gameState.round + 'target-select').innerHTML = "<b>" + targetObj.name +"</b> targeted";
+      }
+      outcome = await calculateResults(activeCharObj, action, targetObj);
+    }
+    checkStatuses();
+    logToFeed(outcome);
+    gameState.round += 1;
+    gameState.turn = gameState.turn < (characters.length - 1) ? gameState.turn + 1 : 0;
+    renderCharacterCards();
+    renderGameRoster();
+    updateTurnOrderDisplay();
+  }
 }
 
 /* ============================================================
@@ -761,14 +1103,14 @@ function renderGameRoster() {
   container.innerHTML = '';
 
   characters.forEach(char => {
-    const pct = Math.max(0, Math.min(100, (char.currentHp / char.stats.hp) * 100));
+    const pct = Math.max(0, Math.min(100, (char.currentStats.hp / char.stats.hp) * 100));
     const card = document.createElement('div');
     card.className = `mini-card ${char.isEnemy ? 'enemy' : 'ally'}${char.isDead ? ' dead' : ''}`;
     card.innerHTML = `
       ${char.isDead ? '<span class="dead-badge">Dead</span>' : ''}
       <div class="mini-card-name">${char.name}</div>
       <div class="hp-bar-track"><div class="hp-bar-fill" style="width:${pct}%"></div></div>
-      <div class="hp-text">${char.currentHp} / ${char.stats.hp} HP</div>
+      <div class="hp-text">${char.currentStats.hp} / ${char.stats.hp} HP</div>
     `;
     container.appendChild(card);
   });
@@ -812,15 +1154,16 @@ function renderFunctionCards() {
    ============================================================ */
 function startGame() {
   if (!gameState.started) {
+    logToFeed('Game started. Roll first move.', { round: gameState.round });
     gameState.round = 1;
     gameState.started = true;
+    document.getElementById('rollRoundBtn').classList.remove("primary");
+    document.getElementById('rollRoundBtn').innerHTML = 'Roll Turn';
 
     const orderResult = gameFunctions.turnOrder.run(characters);
     gameState.turnOrder = orderResult;
       
     updateTurnOrderDisplay();
-
-    logToFeed('Game started.', { round: gameState.round });
 
     renderCharacterCards();
     renderGameRoster();
@@ -837,44 +1180,16 @@ function updateTurnOrderDisplay () {
   document.getElementById('turnOrderDisplay').innerHTML = '<strong>Turn order:</strong>' + listHTML;
 }
 
-async function rollRound() {
-  if (!gameState.started) {
-    logToFeed('Click "Start Game" first to set turn order.', { round: gameState.round });
-    return;
-  }
-
-  // get the current character
-  let activeCharObj = characters.find(char => char.id == gameState.turnOrder[gameState.turn]);
-
-  if (activeCharObj.isEnemy) {
-    // run enemy attack
-  } else {
-    const action = await actionSelect(activeCharObj.abilities);
-    document.getElementById(gameState.round + 'option-select').innerHTML = activeCharObj.name + " uses <b>" + activeCharObj.abilities[action] +"</b>";
-    const targetID = await targetSelect();
-    const targetObj = characters.find(char => char.id == targetID);
-    document.getElementById(gameState.round + 'target-select').innerHTML = "<b>" + targetObj.name +"</b> targeted";
-    const outcome = await calculateResults(activeCharObj, action, targetObj);
-    logToFeed(outcome, { round: gameState.round });
-  }
-  // select 
-
-  // const result = gameFunctions.basicAttack.run(characters);
-  // result.forEach(line => logToFeed(line, { round: gameState.round }));
-
-  gameState.round += 1;
-  gameState.turn = gameState.turn < (characters.length - 1) ? gameState.turn + 1 : 0;
-  renderCharacterCards();
-  renderGameRoster();
-  updateTurnOrderDisplay();
-}
-
 function resetGame() {
   gameState = { round: 0, turnOrder: [], started: false, turn: 0 };
   document.getElementById('turnOrderDisplay').innerHTML =
     'Turn order not set yet. Click <strong>Start Game</strong>.';
   document.getElementById('feed').innerHTML = '<div class="feed-empty">Game log will appear here...</div>';
+  // what is this for? last roll?
   characters.forEach(c => c.lastRoll = null);
+  characters.forEach(c => { c.currentStats = { ...c.stats }; });
+  document.getElementById('rollRoundBtn').classList.add("primary");
+  document.getElementById('rollRoundBtn').innerHTML = 'Start Game';
   renderGameRoster();
   renderCharacterCards();
 }
@@ -894,6 +1209,165 @@ function setupTabs() {
 }
 
 /* ============================================================
+   DEATH MODAL
+   ============================================================ */
+
+const TIMING = {
+  CENTER: 120,                 // matches the SVG viewBox (240 x 240)
+  RADII: [48, 76, 104],        // inner → outer
+  DIRECTIONS: [1, -1, 1],      // 1 = clockwise, -1 = counter-clockwise
+  TARGET_DEG: 0,               // where the line is checked: 0 = top, 180 = bottom
+  SUCCESS_DELAY_MS: 450,       // pause after the 3rd ring locks, before "Success" appears
+  MISS_CLOSE_DELAY_MS: 300     // brief shake on a miss before the modal closes
+};
+
+function computeTimingParams(data) {
+  const d = Math.min(10, Math.max(1, data.difficulty ?? 5));
+  const t = (d - 1) / 9;                       // 0 = easiest, 1 = hardest
+  const lerp = (a, b, k) => a + (b - a) * k;
+
+  const firstPeriod = lerp(4.0, 1.2, t);       // ring 1 seconds per rotation
+  const firstGap    = lerp(80, 22, t);         // ring 1 gap in degrees
+  const speedStep   = 1.35;                    // each ring spins this much faster
+  const gapStep     = 0.7;                     // each ring's gap shrinks by this factor
+
+  return TIMING.RADII.map((_, i) => ({
+    period: firstPeriod / Math.pow(speedStep, i),
+    gapDeg: firstGap * Math.pow(gapStep, i)
+  }));
+}
+
+function timingAngleDist(a, b) {
+  return Math.abs((((a - b) % 360) + 540) % 360 - 180);
+}
+
+function openTimingModal(data) {
+  return new Promise(resolve => {
+    const NS = 'http://www.w3.org/2000/svg';
+    const modal   = document.getElementById('timingModal');
+    const dialog  = document.getElementById('timingDialog');
+    const labelEl = document.getElementById('timingLabel');
+    const svg     = document.getElementById('timingSvg');
+    const ringsG  = document.getElementById('timingRings');
+    const success = document.getElementById('timingSuccess');
+    const hint    = document.getElementById('timingHint');
+
+    // Reset + label (pulled from the object you pass in)
+    labelEl.textContent = data.label ?? '';
+    ringsG.innerHTML = '';
+    svg.style.display = '';
+    success.hidden = true;
+    hint.style.visibility = '';
+
+    // Build the three rings (only the first is revealed)
+    const params = computeTimingParams(data);
+    const rings = params.map((p, i) => {
+      const r = TIMING.RADII[i];
+      const C = 2 * Math.PI * r;
+      const gapLen = C * (p.gapDeg / 360);
+
+      const g = document.createElementNS(NS, 'g');
+      g.setAttribute('class', 'timing-ring');
+
+      const c = document.createElementNS(NS, 'circle');
+      c.setAttribute('cx', TIMING.CENTER);
+      c.setAttribute('cy', TIMING.CENTER);
+      c.setAttribute('r', r);
+      c.setAttribute('stroke-dasharray', `${C - gapLen} ${gapLen}`);
+      // start the path at 12 o'clock so the gap sits just before the top
+      c.setAttribute('transform', `rotate(-90 ${TIMING.CENTER} ${TIMING.CENTER})`);
+      g.appendChild(c);
+      ringsG.appendChild(g);
+
+      return { el: g, angle: Math.random() * 360, dir: TIMING.DIRECTIONS[i], ...p };
+    });
+    rings[0].el.classList.add('visible');
+
+    let stage = 0;          // index of the ring currently spinning
+    let state = 'playing';  // 'playing' | 'transition' | 'success'
+    let last = null;
+    let raf = null;
+
+    function draw(ring) {
+      ring.el.setAttribute('transform', `rotate(${ring.angle} ${TIMING.CENTER} ${TIMING.CENTER})`);
+    }
+    rings.forEach(draw);
+
+    function loop(ts) {
+      if (last !== null && state === 'playing') {
+        const dt = (ts - last) / 1000;
+        const ring = rings[stage];
+        ring.angle = (ring.angle + ring.dir * (360 / ring.period) * dt + 360) % 360;
+        draw(ring);
+      }
+      last = ts;
+      raf = requestAnimationFrame(loop);
+    }
+
+    function attempt() {
+      const ring = rings[stage];
+      // gap is centred half a gap-width before the ring's rotation angle
+      const gapCenter = ring.angle - ring.gapDeg / 2;
+      const hit = timingAngleDist(gapCenter, TIMING.TARGET_DEG) <= ring.gapDeg / 2;
+
+      if (hit) {
+        ring.el.classList.add('locked');
+        stage++;
+        if (stage < rings.length) {
+          rings[stage].el.classList.add('visible');
+        } else {
+          state = 'transition';
+          setTimeout(() => {
+            svg.style.display = 'none';
+            hint.style.visibility = 'hidden';
+            success.hidden = false;
+            state = 'success';
+          }, TIMING.SUCCESS_DELAY_MS);
+        }
+      } else {
+        // Miss: freeze input, shake briefly, then close and reset as a failure
+        state = 'transition';
+        dialog.classList.remove('miss');
+        void dialog.offsetWidth; // restart the shake animation
+        dialog.classList.add('miss');
+        setTimeout(() => close(false), TIMING.MISS_CLOSE_DELAY_MS);
+      }
+    }
+
+    function close(won) {
+      cancelAnimationFrame(raf);
+      dialog.removeEventListener('click', onInput);
+      document.removeEventListener('keydown', onKey);
+      modal.hidden = true;
+      // reset so the next open starts clean
+      ringsG.innerHTML = '';
+      dialog.classList.remove('miss');
+      svg.style.display = '';
+      success.hidden = true;
+      hint.style.visibility = '';
+      resolve({ success: won });
+    }
+
+    function onInput() {
+      if (state === 'playing') attempt();
+      else if (state === 'success') close(true);
+    }
+
+    function onKey(e) {
+      if (e.code === 'Space' || e.code === 'Enter') {
+        e.preventDefault();
+        onInput();
+      }
+    }
+
+    dialog.addEventListener('click', onInput);
+    document.addEventListener('keydown', onKey);
+    modal.hidden = false;
+    raf = requestAnimationFrame(loop);
+  });
+}
+
+/* ============================================================
    INIT
    ============================================================ */
 function init() {
@@ -902,7 +1376,6 @@ function init() {
   renderGameRoster();
   setupTabs();
 
-  document.getElementById('startGameBtn').addEventListener('click', startGame);
   document.getElementById('rollRoundBtn').addEventListener('click', rollRound);
   document.getElementById('resetGameBtn').addEventListener('click', resetGame);
 }

@@ -1,0 +1,300 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>Timing Modal Module</title>
+
+<!-- ============================================================
+     1) CSS  — paste into your <style>. Uses your existing CSS
+        variables when present, with fallbacks if not.
+     ============================================================ -->
+<style>
+  /* demo-page only (not part of the module) */
+  body { font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", sans-serif; padding: 40px; }
+  .demo-btn { padding: 8px 14px; border-radius: 7px; border: 1px solid #1a1a1c; background: #1a1a1c; color: #fff; cursor: pointer; }
+  #demoOut { margin-top: 16px; font-family: ui-monospace, Menlo, monospace; font-size: 12px; color: #6b6b70; }
+
+  /* ---------- MODULE CSS ---------- */
+  .timing-overlay {
+    position: fixed;
+    inset: 0;
+    background: rgba(26, 26, 28, 0.35);
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    padding: 20px;
+    z-index: 1000;
+  }
+  .timing-overlay[hidden] { display: none; }
+
+  .timing-dialog {
+    background: var(--bg, #fff);
+    border: 1px solid var(--border, #e2e2e5);
+    border-radius: 14px;
+    width: min(92vw, 360px);
+    padding: 18px 20px 16px;
+    text-align: center;
+    cursor: pointer;
+    user-select: none;
+    -webkit-user-select: none;
+  }
+
+  .timing-label {
+    font-size: 15px;
+    font-weight: 600;
+    color: var(--text, #1a1a1c);
+    margin-bottom: 10px;
+  }
+
+  .timing-stage { position: relative; }
+  .timing-svg { width: 100%; height: auto; display: block; }
+
+  .timing-ring { opacity: 0; transition: opacity 0.25s ease; }
+  .timing-ring.visible { opacity: 1; }
+  .timing-ring circle {
+    fill: none;
+    stroke: #b4b4bb;
+    stroke-width: 10;
+    transition: stroke 0.2s ease;
+  }
+  .timing-ring.locked circle { stroke: var(--ally-text, #22694a); }
+
+  .timing-line {
+    stroke: var(--text, #1a1a1c);
+    stroke-width: 2;
+    stroke-linecap: round;
+  }
+
+  .timing-anchor { fill: var(--text, #1a1a1c); }
+
+  .timing-success {
+    position: absolute;
+    inset: 0;
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    font-size: 22px;
+    font-weight: 700;
+    letter-spacing: 0.02em;
+    color: var(--ally-text, #22694a);
+  }
+  .timing-success[hidden] { display: none; }
+
+  .timing-hint {
+    margin-top: 8px;
+    font-size: 11.5px;
+    color: var(--text-soft, #6b6b70);
+  }
+
+  .timing-dialog.miss { animation: timing-shake 0.28s ease; }
+  @keyframes timing-shake {
+    0%, 100% { transform: translateX(0); }
+    25% { transform: translateX(-6px); }
+    75% { transform: translateX(6px); }
+  }
+</style>
+</head>
+<body>
+
+<!-- demo trigger (not part of the module) -->
+<button class="demo-btn" id="demoBtn">Open timing modal</button>
+<div id="demoOut"></div>
+
+<!-- ============================================================
+     2) HTML — paste anywhere inside <body>
+     ============================================================ -->
+<div class="timing-overlay" id="timingModal" hidden>
+  <div class="timing-dialog" id="timingDialog" role="dialog" aria-modal="true" aria-labelledby="timingLabel">
+    <div class="timing-label" id="timingLabel"></div>
+    <div class="timing-stage">
+      <svg class="timing-svg" id="timingSvg" viewBox="0 0 240 240">
+        <g id="timingRings"></g>
+        <line class="timing-line" x1="120" y1="0" x2="120" y2="120"></line>
+        <circle class="timing-anchor" cx="120" cy="120" r="5"></circle>
+      </svg>
+      <div class="timing-success" id="timingSuccess" hidden>Success</div>
+    </div>
+    <div class="timing-hint" id="timingHint">Click when the gap meets the line</div>
+  </div>
+</div>
+
+<!-- ============================================================
+     3) JS — paste into your <script>
+     ============================================================ -->
+<script>
+/* ---------- MODULE JS ---------- */
+
+const TIMING = {
+  CENTER: 120,                 // matches the SVG viewBox (240 x 240)
+  RADII: [48, 76, 104],        // inner → outer
+  DIRECTIONS: [1, -1, 1],      // 1 = clockwise, -1 = counter-clockwise
+  TARGET_DEG: 0,               // where the line is checked: 0 = top, 180 = bottom
+  SUCCESS_DELAY_MS: 450,       // pause after the 3rd ring locks, before "Success" appears
+  MISS_CLOSE_DELAY_MS: 300     // brief shake on a miss before the modal closes
+};
+
+/* ------------------------------------------------------------
+   ✏️ YOUR SPACE: turn your data object into speed + gap sizes.
+   Return one entry per ring (inner → outer):
+     period : seconds for one full rotation (smaller = faster)
+     gapDeg : size of the gap in degrees (smaller = harder)
+   Everything is derived from ONE value (data.difficulty, 1–10 here).
+   Swap in your own formula / property name freely.
+   ------------------------------------------------------------ */
+function computeTimingParams(data) {
+  const d = Math.min(10, Math.max(1, data.difficulty ?? 5));
+  const t = (d - 1) / 9;                       // 0 = easiest, 1 = hardest
+  const lerp = (a, b, k) => a + (b - a) * k;
+
+  const firstPeriod = lerp(4.0, 1.6, t);       // ring 1 seconds per rotation
+  const firstGap    = lerp(80, 30, t);         // ring 1 gap in degrees
+  const speedStep   = 1.35;                    // each ring spins this much faster
+  const gapStep     = 0.7;                     // each ring's gap shrinks by this factor
+
+  return TIMING.RADII.map((_, i) => ({
+    period: firstPeriod / Math.pow(speedStep, i),
+    gapDeg: firstGap * Math.pow(gapStep, i)
+  }));
+}
+
+function timingAngleDist(a, b) {
+  return Math.abs((((a - b) % 360) + 540) % 360 - 180);
+}
+
+function openTimingModal(data) {
+  return new Promise(resolve => {
+    const NS = 'http://www.w3.org/2000/svg';
+    const modal   = document.getElementById('timingModal');
+    const dialog  = document.getElementById('timingDialog');
+    const labelEl = document.getElementById('timingLabel');
+    const svg     = document.getElementById('timingSvg');
+    const ringsG  = document.getElementById('timingRings');
+    const success = document.getElementById('timingSuccess');
+    const hint    = document.getElementById('timingHint');
+
+    // Reset + label (pulled from the object you pass in)
+    labelEl.textContent = data.label ?? '';
+    ringsG.innerHTML = '';
+    svg.style.display = '';
+    success.hidden = true;
+    hint.style.visibility = '';
+
+    // Build the three rings (only the first is revealed)
+    const params = computeTimingParams(data);
+    const rings = params.map((p, i) => {
+      const r = TIMING.RADII[i];
+      const C = 2 * Math.PI * r;
+      const gapLen = C * (p.gapDeg / 360);
+
+      const g = document.createElementNS(NS, 'g');
+      g.setAttribute('class', 'timing-ring');
+
+      const c = document.createElementNS(NS, 'circle');
+      c.setAttribute('cx', TIMING.CENTER);
+      c.setAttribute('cy', TIMING.CENTER);
+      c.setAttribute('r', r);
+      c.setAttribute('stroke-dasharray', `${C - gapLen} ${gapLen}`);
+      // start the path at 12 o'clock so the gap sits just before the top
+      c.setAttribute('transform', `rotate(-90 ${TIMING.CENTER} ${TIMING.CENTER})`);
+      g.appendChild(c);
+      ringsG.appendChild(g);
+
+      return { el: g, angle: Math.random() * 360, dir: TIMING.DIRECTIONS[i], ...p };
+    });
+    rings[0].el.classList.add('visible');
+
+    let stage = 0;          // index of the ring currently spinning
+    let state = 'playing';  // 'playing' | 'transition' | 'success'
+    let last = null;
+    let raf = null;
+
+    function draw(ring) {
+      ring.el.setAttribute('transform', `rotate(${ring.angle} ${TIMING.CENTER} ${TIMING.CENTER})`);
+    }
+    rings.forEach(draw);
+
+    function loop(ts) {
+      if (last !== null && state === 'playing') {
+        const dt = (ts - last) / 1000;
+        const ring = rings[stage];
+        ring.angle = (ring.angle + ring.dir * (360 / ring.period) * dt + 360) % 360;
+        draw(ring);
+      }
+      last = ts;
+      raf = requestAnimationFrame(loop);
+    }
+
+    function attempt() {
+      const ring = rings[stage];
+      // gap is centred half a gap-width before the ring's rotation angle
+      const gapCenter = ring.angle - ring.gapDeg / 2;
+      const hit = timingAngleDist(gapCenter, TIMING.TARGET_DEG) <= ring.gapDeg / 2;
+
+      if (hit) {
+        ring.el.classList.add('locked');
+        stage++;
+        if (stage < rings.length) {
+          rings[stage].el.classList.add('visible');
+        } else {
+          state = 'transition';
+          setTimeout(() => {
+            svg.style.display = 'none';
+            hint.style.visibility = 'hidden';
+            success.hidden = false;
+            state = 'success';
+          }, TIMING.SUCCESS_DELAY_MS);
+        }
+      } else {
+        // Miss: freeze input, shake briefly, then close and reset as a failure
+        state = 'transition';
+        dialog.classList.remove('miss');
+        void dialog.offsetWidth; // restart the shake animation
+        dialog.classList.add('miss');
+        setTimeout(() => close(false), TIMING.MISS_CLOSE_DELAY_MS);
+      }
+    }
+
+    function close(won) {
+      cancelAnimationFrame(raf);
+      dialog.removeEventListener('click', onInput);
+      document.removeEventListener('keydown', onKey);
+      modal.hidden = true;
+      // reset so the next open starts clean
+      ringsG.innerHTML = '';
+      dialog.classList.remove('miss');
+      svg.style.display = '';
+      success.hidden = true;
+      hint.style.visibility = '';
+      resolve({ success: won });
+    }
+
+    function onInput() {
+      if (state === 'playing') attempt();
+      else if (state === 'success') close(true);
+    }
+
+    function onKey(e) {
+      if (e.code === 'Space' || e.code === 'Enter') {
+        e.preventDefault();
+        onInput();
+      }
+    }
+
+    dialog.addEventListener('click', onInput);
+    document.addEventListener('keydown', onKey);
+    modal.hidden = false;
+    raf = requestAnimationFrame(loop);
+  });
+}
+
+/* ---------- DEMO (delete me) ---------- */
+document.getElementById('demoBtn').addEventListener('click', async () => {
+  const lockpick = { label: 'Pick the Lock', difficulty: 6 }; // ← any object from your data
+  const result = await openTimingModal(lockpick);
+  document.getElementById('demoOut').textContent =
+    `Resolved → success: ${result.success}`;
+});
+</script>
+</body>
+</html>
